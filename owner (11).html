@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Toyland GH – Owner</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e53935">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css"><style>
+#jump{position:fixed;right:12px;bottom:18px;z-index:50;display:none;flex-direction:column;gap:8px}
+#jump button{width:46px;height:46px;border-radius:50%;border:0;background:#c62828;color:#fff;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.92}
+#jump button:active{transform:scale(.94)}
+.tabs{overflow-x:auto;-webkit-overflow-scrolling:touch}.tabs .chip{flex:0 0 auto}
+input[type=checkbox]{width:auto}details summary{padding:4px 0}
+</style></head>
+<body>
+<header><h1>Owner panel 🔐</h1><p id="who">Sign in to manage the shop.</p></header>
+<div class="wrap" id="app"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {getFirestore,collection,onSnapshot,doc,getDoc,setDoc,updateDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+const a0=initializeApp({apiKey:"AIzaSyBjXnvdNSE2UHm8mikS-dj76gQop1Z61yc",authDomain:"toyland-gh.firebaseapp.com",projectId:"toyland-gh",storageBucket:"toyland-gh.firebasestorage.app",messagingSenderId:"936959592382",appId:"1:936959592382:web:fd1ae556febbd05d195bef"});
+const db=getFirestore(a0),auth=getAuth(a0);
+const DEFAULTS=[["Remote control car",85,"Cars","🚗"],["Racing toy car",25,"Cars","🏎️"],["Toy helicopter",60,"Flying","🚁"],["Balloons (pack)",10,"Party","🎈"],["Christmas tree",120,"Christmas","🎄"],["Santa hat",15,"Christmas","🎅"],["Kids lipstick set",20,"Kids beauty","💄"],["Kids fake nails",15,"Kids beauty","💅"],["Toy gun",30,"Toys","🔫"]].map((a,i)=>({id:"d"+i,name:a[0],price:a[1],cat:a[2],emoji:a[3],img:"",on:true}));
+const CLOUD="soixa8vp"; // Cloudinary cloud name
+const PRESET="toyland_videos"; // Cloudinary unsigned upload preset name
+function uploadVideo(file,onProg){return new Promise((res,rej)=>{if(!CLOUD||!PRESET){rej(new Error("not set"));return}
+const fd=new FormData();fd.append("file",file);fd.append("upload_preset",PRESET);
+const x=new XMLHttpRequest();x.open("POST","https://api.cloudinary.com/v1_1/"+CLOUD+"/video/upload");
+x.upload.onprogress=e=>{if(e.lengthComputable)onProg(Math.round(e.loaded/e.total*100))};
+x.onload=()=>{try{const r=JSON.parse(x.responseText);if(r.secure_url){res(r.secure_url.replace("/upload/","/upload/f_mp4,vc_h264,q_auto,w_720/").replace(/\.[a-z0-9]+$/i,".mp4"))}else rej(new Error((r.error&&r.error.message)||"failed"))}catch(e){rej(e)}};
+x.onerror=()=>rej(new Error("network"));x.send(fd)})}
+let orderQ="",focusNew=null,items=[],orders=[],likes={},loyal={},costs={},staff=false,rider=false,staffList=[],riderList=[],waitlist=[],reviews=[],pubRev={},bcMsg="",bcOnly=true,promos=[],alerts={},shop={},settingsMsg="",tab="items",user=null,stop=[],first=true,newCount=0,unlocked=false,siteUnlocked=false,siteHash=undefined,hiddenAt=0,pinHash=undefined,fails=0,lockUntil=0;
+async function sha(s){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("toyland:"+s));return Array.from(new Uint8Array(d)).map(x=>x.toString(16).padStart(2,"0")).join("")}
+function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),g=c.createGain();g.connect(c.destination);g.gain.value=.2;[880,1100,880].forEach((f,i)=>{const x=c.createOscillator();x.frequency.value=f;x.connect(g);x.start(c.currentTime+i*.2);x.stop(c.currentTime+i*.2+.15)})}catch(e){}}
+const app=document.getElementById("app");
+function el(t,p,k){const e=document.createElement(t);for(const x in p||{}){if(x==="text")e.textContent=p[x];else if(x==="on")for(const ev in p.on)e.addEventListener(ev,p.on[ev]);else e[x]=p[x]}(k||[]).forEach(c=>{if(c)e.appendChild(c)});return e}
+const jump=el("div",{id:"jump"},[el("button",{type:"button",text:"▲",title:"Go to the top","aria-label":"Go to the top",on:{click:()=>window.scrollTo({top:0,behavior:"smooth"})}}),el("button",{type:"button",text:"▼",title:"Go to the bottom","aria-label":"Go to the bottom",on:{click:()=>window.scrollTo({top:Math.max(document.body.scrollHeight,document.documentElement.scrollHeight),behavior:"smooth"})}})]);
+document.body.appendChild(jump);
+const showJump=on=>{jump.style.display=on?"flex":"none"};
+const money=v=>"GH₵ "+(Math.round(v*100)/100).toLocaleString("en-GH");
+const uid=()=>"i"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const num=v=>(v===""||v==null||!Number.isFinite(Number(v)))?null:Number(v);
+const ord=i=>{const o=i.order;return(o===null||o===undefined||o===""||!Number.isFinite(Number(o)))?1e9:Number(o)};
+const sortedItems=()=>items.slice().sort((a,b)=>ord(a)-ord(b));
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function pic(i){const d=el("div",{className:"pic"});if(i.img){const m=el("img",{alt:i.name});m.src=i.img;d.appendChild(m)}else d.textContent=i.emoji||"🎁";return d}
+function shrink(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,640/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext("2d").drawImage(im,0,0,c.width,c.height);res(c.toDataURL("image/jpeg",.75))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
+function saveItem(i){return setDoc(doc(db,"items",i.id),{name:i.name,price:Number(i.price)||0,cat:i.cat||"Other",emoji:i.emoji||"",img:i.img||"",video:i.video||"",tiktok:i.tiktok||"",desc:i.desc||"",sale:num(i.sale),stock:num(i.stock),variants:Array.isArray(i.variants)?i.variants:[],age:i.age||"",forWho:i.forWho||"",at:num(i.at),order:num(i.order),on:i.on!==false}).catch(()=>alert("Could not save. Check your internet."))}
+function move(i,dir){const L=sortedItems(),k=L.findIndex(x=>x.id===i.id),j=k+dir;if(k<0||j<0||j>=L.length)return;const t=L[k];L[k]=L[j];L[j]=t;L.forEach((x,idx)=>{if(x.order!==idx)updateDoc(doc(db,"items",x.id),{order:idx}).catch(()=>{})})}
+function loginView(){
+showJump(false);app.innerHTML="";document.getElementById("who").textContent="Sign in to manage the shop.";
+const e=el("input",{type:"email",placeholder:"Owner email",autocomplete:"username"}),p=el("input",{type:"password",placeholder:"Password",autocomplete:"current-password"}),m=el("p",{className:"note"});
+app.appendChild(el("div",{className:"login"},[e,p,el("button",{className:"send",text:"Sign in",on:{click:()=>{m.textContent="";signInWithEmailAndPassword(auth,e.value.trim(),p.value).catch(()=>{m.textContent="Wrong email or password. Try again."})}}}),m]))}
+const needsPin=()=>tab==="orders"||tab==="deliveries"||tab==="report"||tab==="customers"||tab==="waitlist"||tab==="reviews"||tab==="restock";
+function panel(){
+if(!siteUnlocked){gateView();return}
+showJump(true);app.innerHTML="";document.getElementById("who").textContent="Signed in as "+user.email+(staff?(rider?" (delivery rider)":" (staff)"):"");if(rider)tab="deliveries";else if(staff&&tab!=="orders"&&tab!=="deliveries")tab="orders";
+const t=el("div",{className:"tabs"});(staff?(rider?[["deliveries","Deliveries"]]:[["orders","Orders"],["deliveries","Deliveries"]]):[["items","Items"],["promos","Promo codes"],["news","News"],["orders",(unlocked?"":"🔒 ")+"Orders"],["customers",(unlocked?"":"🔒 ")+"Customers"],["deliveries",(unlocked?"":"🔒 ")+"Deliveries"],["restock","Restock"],["waitlist",(unlocked?"":"🔒 ")+"Waitlist"+(waitlist.length?" ("+waitlist.length+")":"")],["reviews",(unlocked?"":"🔒 ")+"Reviews"+(reviews.filter(r=>!pubRev[r.id]).length?" ("+reviews.filter(r=>!pubRev[r.id]).length+")":"")],["report",(unlocked?"":"🔒 ")+"Report"],["settings","Shop settings"]]).forEach(x=>{const b=el("button",{className:"chip",text:x[1],on:{click:()=>{tab=x[0];settingsMsg="";panel()}}});b.setAttribute("aria-pressed",tab===x[0]);t.appendChild(b)});
+app.appendChild(t);
+if(newCount>0)app.appendChild(el("div",{className:"card",style:"background:var(--red);color:#fff;cursor:pointer",text:"🔔 "+newCount+" new order"+(newCount>1?"s":"")+" – tap to see",on:{click:()=>{newCount=0;tab="orders";panel()}}}));
+if(tab==="items")itemsView();else if(tab==="settings")settingsView();else if(tab==="promos")promosView();else if(tab==="news")newsView();else if(!unlocked)pinView();else if(tab==="orders")ordersView();else if(tab==="deliveries")deliveriesView();else if(tab==="customers")customersView();else if(tab==="waitlist")waitView();else if(tab==="reviews")reviewsView();else if(tab==="restock")restockView();else reportView();
+app.appendChild(el("p",{className:"acts"},[staff?null:el("button",{className:"btn ghost",text:"🔒 Lock site",on:{click:()=>{siteUnlocked=false;unlocked=false;panel()}}}),unlocked&&!staff?el("button",{className:"btn ghost",text:"🔒 Lock payments",on:{click:()=>{unlocked=false;panel()}}}):null,el("button",{className:"btn ghost",text:"Sign out",on:{click:()=>signOut(auth)}})]))}
+function itemsView(){
+const low=[];items.forEach(i=>{const V=vars(i);if(V.length)V.forEach(v=>{if(v.stock!=null&&v.stock!==""&&Number(v.stock)<=3)low.push({name:i.name+" – "+v.n,stock:v.stock})});else if(i.stock!=null&&i.stock!==""&&Number.isFinite(Number(i.stock))&&Number(i.stock)<=3)low.push(i)});
+if(low.length)app.appendChild(el("div",{className:"card",style:"background:#fff3cd;color:#5c4400"},[el("b",{text:"⚠️ Low stock"}),el("div",{text:low.map(i=>i.name+" ("+(Number(i.stock)<=0?"sold out":Number(i.stock)+" left")+")").join(", ")})]));
+if(!items.length)app.appendChild(el("button",{className:"btn red",text:"Save the sample items to my shop",on:{click:()=>DEFAULTS.forEach(saveItem)}}));
+app.appendChild(el("button",{className:"btn",text:"+ Add new item",style:"margin:10px 0;display:block",on:{click:()=>{const os=items.map(x=>Number(x.order)).filter(Number.isFinite),id=uid();focusNew=id;saveItem({id:id,name:"New item",price:0,cat:"Other",emoji:"🎁",on:true,at:Date.now(),order:os.length?Math.min.apply(null,os)-1:0})}}}));
+const startIdx=app.children.length;sortedItems().forEach(i=>{
+const n=el("input",{value:i.name}),p=el("input",{type:"number",value:i.price,min:0,step:"0.5"}),c=el("input",{value:i.cat}),e=el("input",{value:i.emoji||"",placeholder:"Emoji"});
+const s=el("input",{type:"number",min:0,step:"1",value:i.stock==null?"":i.stock,placeholder:"Stock left (blank = unlimited)"});if(vars(i).length){s.disabled=true;s.placeholder="Stock is set per option below"}
+const sl=el("input",{type:"number",min:0,step:"0.5",value:i.sale==null?"":i.sale,placeholder:"Sale price (optional)"});
+const d=el("input",{value:i.desc||"",placeholder:"Short description (optional)",style:"margin-bottom:8px"});
+const mkSel=(opts,cur,onc)=>{const x=el("select",{style:"margin-bottom:8px"});opts.forEach(o=>{const op=el("option",{text:o[1],value:o[0]});if((cur||"")===o[0])op.selected=true;x.appendChild(op)});x.addEventListener("change",()=>onc(x.value));return x};
+const ageSel=mkSel([["","🎂 Age: any"],["0-2","👶 Age 0–2"],["3-5","🧒 Age 3–5"],["6-9","🧑 Age 6–9"],["10+","🧑‍🎓 Age 10+"]],i.age,v=>{i.age=v;saveItem(i)});
+const forSel=mkSel([["","🎀 For: anyone"],["girls","👧 For girls"],["boys","👦 For boys"]],i.forWho,v=>{i.forWho=v;saveItem(i)});
+const gf2=el("div",{className:"f"},[ageSel,forSel]);
+const vr=el("input",{value:fmtVariants(i),placeholder:"Colours / sizes, e.g. Red:5, Blue:3, Green (number = how many left)",style:"margin-bottom:8px"});
+vr.addEventListener("change",()=>{i.variants=parseVariants(vr.value);saveItem(i)});
+const cp=el("input",{type:"number",min:0,step:"0.5",value:costs[i.id]==null?"":costs[i.id],placeholder:"🔒 What you paid for it (private, for profit)",style:"margin-bottom:8px"});
+cp.addEventListener("change",()=>{const nc=Object.assign({},costs);if(cp.value==="")delete nc[i.id];else nc[i.id]=Math.max(0,Number(cp.value)||0);costs=nc;setDoc(doc(db,"settings","costs"),{c:nc}).catch(()=>alert("Could not save the cost price."))});
+const v=el("input",{value:i.video||"",placeholder:"Paste video link (YouTube or .mp4)",style:"margin-bottom:8px"});v.addEventListener("change",()=>{const t=v.value.trim();if(t&&t.indexOf("https://")!==0){alert("The video link must start with https://");v.value=i.video||"";return}i.video=t;saveItem(i)});
+const tk=el("input",{value:i.tiktok||"",placeholder:"TikTok video link (optional)",style:"margin-bottom:8px"});tk.addEventListener("change",()=>{const t=tk.value.trim();if(t&&t.indexOf("https://")!==0){alert("The TikTok link must start with https://");tk.value=i.tiktok||"";return}i.tiktok=t;saveItem(i)});
+const vf=el("input",{type:"file",accept:"video/*",style:"display:none"});
+const vb=el("button",{className:"btn",text:i.video?"Change video":"Upload video"});
+vb.addEventListener("click",()=>vf.click());
+vf.addEventListener("change",()=>{const fl=vf.files[0];if(!fl)return;
+if(fl.size>60*1024*1024){alert("This video is too big. Choose one under 60 MB (about 1 minute).");return}
+vb.disabled=true;vb.textContent="Uploading 0%…";
+uploadVideo(fl,p=>{vb.textContent="Uploading "+p+"%…"}).then(u=>{i.video=u;saveItem(i)}).catch(e=>{vb.disabled=false;vb.textContent=i.video?"Change video":"Upload video";alert(e.message==="not set"?"Video upload is not set up yet.":"Video upload failed: "+e.message)})});
+const go=()=>{i.name=n.value;i.price=p.value;i.cat=c.value;i.emoji=e.value;i.stock=s.value===""?null:Math.max(0,Math.floor(Number(s.value)||0));i.sale=sl.value===""?null:Math.max(0,Number(sl.value)||0);i.desc=d.value.trim();saveItem(i)};
+[n,p,c,e,s,sl,d].forEach(x=>x.addEventListener("change",go));
+const f=el("input",{type:"file",accept:"image/*",style:"display:none"});
+f.addEventListener("change",()=>{if(f.files[0])shrink(f.files[0]).then(d=>{i.img=d;saveItem(i)}).catch(()=>alert("Could not read that photo."))});
+const sale=Number(i.sale),onSale=sale>0&&sale<Number(i.price);
+app.appendChild(el("div",{className:"card"},[el("div",{className:"row"},[pic(i),el("div",{className:"price",text:onSale?money(i.price)+" → "+money(sale):money(i.price)})]),el("div",{className:"note",style:"text-align:left;margin:2px 0",text:"❤️ "+(likes[i.id]||0)+" likes"}),el("div",{className:"f"},[n,p,c,e,s,sl]),d,gf2,vr,cp,v,tk,f,vf,
+el("div",{className:"acts"},[el("button",{className:"btn",text:i.img?"Change photo":"Add real photo",on:{click:()=>f.click()}}),vb,i.video?el("button",{className:"btn ghost",text:"Remove video",on:{click:()=>{i.video="";saveItem(i)}}}):null,
+el("button",{className:"btn ghost",text:"↑ Up",on:{click:()=>move(i,-1)}}),el("button",{className:"btn ghost",text:"↓ Down",on:{click:()=>move(i,1)}}),
+el("button",{className:"btn ghost",text:i.on===false?"Show in shop":"Hide from shop",on:{click:()=>{i.on=i.on===false;saveItem(i)}}}),
+el("button",{className:"btn ghost",text:"Delete",on:{click:()=>{if(confirm("Delete "+i.name+"?"))deleteDoc(doc(db,"items",i.id))}}})])]))});
+if(focusNew){const k=sortedItems().findIndex(x=>x.id===focusNew);const c=k>=0?app.children[startIdx+k]:null;if(c){focusNew=null;setTimeout(()=>c.scrollIntoView({behavior:"smooth",block:"start"}),80)}}}
+function settingsView(){
+const fld=(label,node,help)=>el("div",{style:"margin:10px 0"},[el("div",{text:label,style:"font-weight:600;margin-bottom:4px"}),node,help?el("div",{text:help,className:"note",style:"text-align:left;margin-top:2px"}):null]);
+const ph=el("input",{type:"tel",value:shop.phone||"",placeholder:"0241234567"});
+const mo=el("input",{type:"tel",value:shop.momo||"",placeholder:"0241234567"});
+const mn=el("input",{value:shop.momoName||"",placeholder:"Name on the Mobile Money account"});
+const ho=el("input",{value:shop.hours||"",placeholder:"Mon–Sat 8am–7pm"});
+const lo=el("input",{value:shop.location||"",placeholder:"Shop location or landmark"});
+const ab=el("textarea",{value:shop.about||"",placeholder:"A short sentence about your shop",rows:3,maxLength:300});
+const ba=el("input",{value:shop.banner||"",placeholder:"e.g. Christmas sale: 10% off all balloons!",maxLength:120});
+const bo=el("input",{type:"checkbox",checked:!!shop.bannerOn});
+const cd=el("input",{type:"checkbox",checked:!!shop.countdown});
+const fe=el("input",{type:"number",min:0,step:"0.5",value:shop.fee==null?"":shop.fee,placeholder:"0 = free delivery"});
+const ap=el("input",{value:shop.api||"",placeholder:"https://api-xxxx-ew.a.run.app",autocapitalize:"none",autocomplete:"off"});
+const op=el("input",{type:"checkbox",checked:!!shop.onlinePay});
+const rf=el("input",{value:riderList.join(", "),placeholder:"rider@gmail.com",autocapitalize:"none",autocomplete:"off"});
+const sf=el("input",{value:staffList.join(", "),placeholder:"helper@gmail.com, another@gmail.com",autocapitalize:"none",autocomplete:"off"});
+const da=el("input",{value:shop.deliveryAreas||"",placeholder:"Madina:10:same day, Adenta:15:1-2 days"});
+const le=el("input",{type:"number",min:0,step:"1",value:shop.loyaltyEvery||"",placeholder:"e.g. 5 (blank = no stamps)"}),lr=el("input",{type:"number",min:0,step:"1",value:shop.loyaltyReward||"",placeholder:"e.g. 10"});
+const fo=el("input",{type:"number",min:0,step:"1",value:shop.freeOver==null?"":shop.freeOver,placeholder:"Blank = never free"});
+const gf=el("input",{type:"number",min:0,step:"0.5",value:shop.giftFee==null?"":shop.giftFee,placeholder:"Blank = no gift wrap"});
+const nt=el("input",{value:alerts.ntfy||"",placeholder:"e.g. toyland-k7m2qx9",autocapitalize:"none",autocomplete:"off"});
+const msg=el("p",{className:"note",text:settingsMsg});
+const chk=(box,text)=>el("label",{style:"display:flex;gap:8px;align-items:center;margin:8px 0"},[box,el("span",{text:text})]);
+app.appendChild(el("div",{className:"card"},[
+el("b",{text:"Shop settings"}),
+el("p",{className:"note",style:"text-align:left",text:"Customers can see everything you type here, including the numbers."}),
+fld("WhatsApp / phone number",ph,"Used for the Call and WhatsApp buttons. A number starting with 0 is fine."),
+fld("Mobile Money number",mo,"Leave empty to hide \"Pay now\" and allow pay on delivery only."),
+fld("Mobile Money name",mn),
+fld("Opening hours",ho),
+fld("Location",lo),
+fld("About the shop",ab),
+fld("Delivery areas and fees",da,"Type each area with its fee, like  Madina:10, Adenta:15. You can add how long it takes at the end, like  Madina:10:same day, Adenta:15:1-2 days. Leave blank to use one flat fee."),
+fld("Flat delivery fee (GH₵)",fe,"Used only when no areas are listed. 0 = free delivery."),
+fld("Free delivery for orders over (GH₵)",fo),
+fld("⭐ Loyalty: paid orders needed for a reward",le,"Each paid order gives the customer 1 stamp (counted by phone number). Leave blank to turn it off."),
+fld("⭐ Loyalty: reward amount off (GH₵)",lr),
+fld("Gift wrap fee (GH₵)",gf,"0 = free gift wrap. Leave blank to switch gift wrap off."),
+fld("Offers banner",ba),
+chk(bo,"Show the offers banner on the shop"),
+chk(cd,"Show the Christmas countdown (appears 60 days before)"),
+el("b",{text:"Online payments (Paystack)"}),
+el("p",{className:"note",style:"text-align:left",text:"Leave these empty until the payment server is set up. Orders then work as before."}),
+fld("Payment server address",ap,"The https:// address given when the server is deployed."),
+chk(op,"Let customers pay online (Mobile Money or card)"),
+el("b",{text:"Phone alerts (private)"}),
+fld("🛵 Delivery riders (they see only deliveries: address, phone, money to collect)",rf,"Same as helpers: create their login in Firebase → Authentication → Add user."),
+fld("Helpers who can see and update orders (their email addresses)",sf,"They sign in here with their own email and password. They see Orders only: no money totals, no settings. You must also create their login in Firebase → Authentication → Add user."),
+fld("Alert code from the free ntfy app",nt,"Needs the payment server. Customers cannot see this code. Leave blank for no alerts."),
+el("button",{className:"send",text:"Save settings",on:{click:()=>{settingsMsg="Saving…";msg.textContent=settingsMsg;
+const apiV=ap.value.trim();if(apiV&&!/^https:\/\//.test(apiV)){settingsMsg="The payment server address must start with https://";msg.textContent=settingsMsg;return}
+if(op.checked&&!apiV){settingsMsg="Type the payment server address first, or untick online payments.";msg.textContent=settingsMsg;return}
+setDoc(doc(db,"settings","shop"),{phone:ph.value.trim(),momo:mo.value.trim(),momoName:mn.value.trim(),hours:ho.value.trim(),location:lo.value.trim(),about:ab.value.trim(),banner:ba.value.trim(),bannerOn:bo.checked,countdown:cd.checked,fee:Math.max(0,Number(fe.value)||0),deliveryAreas:da.value.trim(),freeOver:fo.value===""?null:Math.max(0,Number(fo.value)||0),giftFee:gf.value===""?null:Math.max(0,Number(gf.value)||0),api:ap.value.trim().replace(/\/+$/,""),onlinePay:op.checked,loyaltyEvery:Math.max(0,Math.floor(Number(le.value)||0)),loyaltyReward:Math.max(0,Number(lr.value)||0)},{merge:true})
+.then(()=>{const em=sf.value.split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(Boolean);if(em.some(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))||em.length>10)throw new Error("staff");const rm=rf.value.split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(Boolean);if(rm.some(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))||rm.length>10)throw new Error("staff");return setDoc(doc(db,"settings","staff"),{emails:em,riders:rm})}).then(()=>{const tp=nt.value.trim();if(tp&&!/^[A-Za-z0-9_-]{4,64}$/.test(tp))throw new Error("ntfy");return setDoc(doc(db,"settings","alerts"),{ntfy:tp})}).then(()=>{settingsMsg="Saved ✅ Customers will see it in a few seconds.";msg.textContent=settingsMsg}).catch(()=>{settingsMsg="Could not save. Check your internet, the helper emails, the alert code (letters and numbers only, 4+ characters) and that the Firebase rules are published.";msg.textContent=settingsMsg})}}}),msg]))}
+function newsView(){
+const cur=shop.announce&&shop.announce.on!==false&&shop.announce.text?shop.announce:null;
+const box=el("div",{className:"card"}),m=el("p",{className:"note"});
+const ta=el("textarea",{rows:4,maxLength:400,placeholder:"e.g. New toys arrived! Christmas sale starts Friday.",value:cur?cur.text:"",style:"width:100%;margin:8px 0"});
+box.append(el("b",{text:"News for your customers"}),el("p",{className:"note",style:"text-align:left",text:"Shown once to each customer who opens the shop, with a Latest news button after that."}),ta,
+el("div",{className:"acts"},[el("button",{className:"btn red",text:"Publish news",on:{click:()=>{const t=ta.value.trim();if(!t){m.textContent="Type your message first.";return}
+setDoc(doc(db,"settings","shop"),{announce:{id:uid(),text:t.slice(0,400),at:Date.now(),on:true}},{merge:true}).then(()=>{m.textContent="Published ✅ Customers will see it."}).catch(()=>{m.textContent="Could not publish. Check your internet and the Firestore rules."})}}}),
+cur?el("button",{className:"btn ghost",text:"Remove news",on:{click:()=>{setDoc(doc(db,"settings","shop"),{announce:null},{merge:true}).then(()=>{m.textContent="Removed."}).catch(()=>{m.textContent="Could not remove."})}}}):null]),m);
+app.appendChild(box);
+if(!unlocked){app.appendChild(el("p",{className:"note",text:"To message past customers on WhatsApp, unlock with your PIN."}));pinView();return}
+const by={};orders.slice().sort((a,b)=>a.at-b.at).forEach(o=>{const d=String(o.phone||"").replace(/\D/g,"");if(d.length<7)return;const k=d.slice(-9);const r=by[k]||(by[k]={name:o.name,phone:o.phone,n:0,last:0});r.n++;r.name=o.name;r.phone=o.phone;r.last=o.at});
+const people=Object.keys(by).map(k=>by[k]).sort((a,b)=>b.last-a.last);
+const wa=n=>{let d=String(n||"").replace(/\D/g,"");if(d.charAt(0)==="0")d="233"+d.slice(1);return d};
+const list=el("div",{className:"card"},[el("b",{text:"Message past customers ("+people.length+")"}),el("p",{className:"note",style:"text-align:left",text:"WhatsApp does not let a website send to everyone at once. Tap 💬 next to each person: WhatsApp opens with your message ready to send."})]);
+list.appendChild(el("button",{className:"btn ghost",text:"📋 Copy all numbers",style:"margin:6px 0",on:{click:ev=>{const t=people.map(x=>wa(x.phone)).join("\n");const b=ev.currentTarget;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{b.textContent="Copied ✅"}).catch(()=>{b.textContent="Could not copy"})}}}));
+if(!people.length)list.appendChild(el("p",{className:"note",text:"No customers yet."}));
+people.forEach(x=>{const a=el("a",{className:"btn",text:"💬 Send",target:"_blank",rel:"noopener",href:"#",style:"text-decoration:none",on:{click:()=>{const t=ta.value.trim()||"Hello from Toyland GH!";a.href="https://wa.me/"+wa(x.phone)+"?text="+encodeURIComponent("Hi "+x.name+", "+t)}}});
+list.appendChild(el("div",{className:"row"},[el("span",{text:x.name+" · "+x.phone+(x.n>1?" ("+x.n+" orders)":"")}),a]))});
+app.appendChild(list)}
+function promosView(){
+const box=el("div",{className:"card"}),m=el("p",{className:"note"});
+const code=el("input",{placeholder:"New code, e.g. XMAS10",autocapitalize:"characters",style:"margin-bottom:8px"});
+const type=el("select");[["percent","Percent off (%)"],["amount","Cash off (GH₵)"]].forEach(x=>type.appendChild(el("option",{text:x[1],value:x[0]})));
+const val=el("input",{type:"number",min:0,step:"0.5",placeholder:"Value (e.g. 10)",style:"margin:8px 0"}),min=el("input",{type:"number",min:0,step:"1",placeholder:"Minimum order in GH₵ (optional)",style:"margin-bottom:8px"});
+box.append(el("b",{text:"Add a promo code"}),code,type,val,min,el("button",{className:"btn red",text:"Save code",on:{click:()=>{
+const c=code.value.trim().toUpperCase(),v=Number(val.value);
+if(!/^[A-Z0-9_-]{2,20}$/.test(c)){m.textContent="Use 2 to 20 letters or numbers, no spaces.";return}
+if(!(v>0)||(type.value==="percent"&&v>90)){m.textContent=type.value==="percent"?"Percent must be between 1 and 90.":"Enter an amount above 0.";return}
+setDoc(doc(db,"promos",c),{type:type.value,value:v,min:Number(min.value)||0,on:true}).then(()=>{m.textContent="Saved ✓";code.value="";val.value="";min.value=""}).catch(()=>{m.textContent="Could not save. Check your internet and the Firestore rules."})}}}),m);
+app.appendChild(box);
+if(!promos.length)app.appendChild(el("p",{className:"note",text:"No promo codes yet."}));
+promos.forEach(p=>app.appendChild(el("div",{className:"card"},[
+el("div",{className:"row"},[el("b",{text:p.id}),el("span",{className:"tag"+(p.on!==false?" paid":""),text:p.on!==false?"On":"Off"})]),
+el("div",{text:(p.type==="amount"?money(p.value)+" off":p.value+"% off")+(p.min>0?" · orders from "+money(p.min):"")}),
+el("div",{className:"acts"},[el("button",{className:"btn ghost",text:p.on!==false?"Turn off":"Turn on",on:{click:()=>updateDoc(doc(db,"promos",p.id),{on:p.on===false})}}),el("button",{className:"btn ghost",text:"Delete",on:{click:()=>{if(confirm("Delete code "+p.id+"?"))deleteDoc(doc(db,"promos",p.id))}}})])])))}
+const normPhone=p=>{let d=String(p||"").replace(/\D/g,"");if(d.charAt(0)==="0")d="233"+d.slice(1);return d};
+const localPhone=n=>n.indexOf("233")===0?"0"+n.slice(3):n;
+function customerList(){const m={};orders.slice().sort((a,b)=>a.at-b.at).forEach(o=>{const k=normPhone(o.phone);if(k.length<9)return;const c=m[k]||(m[k]={phone:k,name:o.name,n:0,spent:0,last:0,optIn:false});c.name=o.name||c.name;c.n++;if(o.paid&&o.status!=="cancelled")c.spent+=Number(o.total)||0;c.last=o.at;c.optIn=o.optIn===true});return Object.keys(m).map(k=>m[k]).sort((a,b)=>b.last-a.last)}
+function copyText(t,done){const ok=()=>done&&done("Copied ✓");if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(ok).catch(()=>prompt("Copy this:",t))}else prompt("Copy this:",t)}
+function customersView(){
+const all=customerList(),list=bcOnly?all.filter(c=>c.optIn):all,agreed=all.filter(c=>c.optIn);
+const sep=/iPhone|iPad|iPod/i.test(navigator.userAgent)?"&":"?";
+const m=el("p",{className:"note"});
+const ta=el("textarea",{value:bcMsg,rows:4,maxLength:600,placeholder:"Type your news here, e.g. Christmas sale this weekend! 10% off all balloons. Toyland GH"});
+ta.addEventListener("input",()=>{bcMsg=ta.value});
+const need=()=>{bcMsg=ta.value;if(!bcMsg.trim()){m.textContent="Type your message first.";return false}return true};
+const only=el("input",{type:"checkbox",checked:bcOnly});only.addEventListener("change",()=>{bcMsg=ta.value;bcOnly=only.checked;panel()});
+const nums=list.map(c=>"+"+c.phone);
+app.appendChild(el("div",{className:"card"},[
+el("b",{text:"📣 Send news to your customers"}),
+el("p",{className:"note",style:"text-align:left",text:"Only message people who ticked \"Send me news and offers\". If someone asks you to stop, do not message them again. Messages go from YOUR phone, using your own SMS bundle or WhatsApp."}),
+ta,
+el("label",{style:"display:flex;gap:8px;align-items:center;margin:8px 0"},[only,el("span",{text:"Only people who agreed to news ("+agreed.length+" of "+all.length+")"})]),
+el("div",{className:"acts"},[
+el("button",{className:"btn",text:"✉️ Text everyone ("+list.length+")",on:{click:()=>{if(!need())return;if(!list.length){m.textContent="No customers in this list.";return}location.href="sms:"+nums.join(",")+sep+"body="+encodeURIComponent(bcMsg.trim())}}}),
+el("button",{className:"btn ghost",text:"📋 Copy message",on:{click:()=>{if(need())copyText(bcMsg.trim(),t=>{m.textContent=t})}}}),
+el("button",{className:"btn ghost",text:"📋 Copy numbers",on:{click:()=>{if(!list.length){m.textContent="No customers in this list.";return}copyText(list.map(c=>localPhone(c.phone)).join(", "),t=>{m.textContent=t})}}})]),
+el("p",{className:"note",text:"\"Text everyone\" opens your messages app with all numbers filled in. It works on most Android phones. For long lists, send to a few people at a time or use the buttons below."}),
+m]));
+if(!list.length)app.appendChild(el("p",{className:"note",text:bcOnly?"No customers have agreed to news yet. They appear here after they order and tick the box.":"No customers yet."}));
+list.forEach(c=>app.appendChild(el("div",{className:"card"},[
+el("div",{className:"row"},[el("b",{text:c.name+" · "+localPhone(c.phone)}),el("span",{className:"tag"+(c.optIn?" paid":""),text:c.optIn?"Agreed to news":"Did not agree"})]),
+el("div",{className:"note",style:"text-align:left",text:c.n+(c.n===1?" order":" orders")+" · spent "+money(c.spent)+" · last "+new Date(c.last).toLocaleDateString("en-GH")}),
+el("div",{className:"acts"},[
+el("button",{className:"btn",text:"💬 WhatsApp",on:{click:()=>{if(!need())return;window.open("https://wa.me/"+c.phone+"?text="+encodeURIComponent(bcMsg.trim()),"_blank")}}}),
+el("button",{className:"btn ghost",text:"✉️ SMS",on:{click:()=>{if(!need())return;location.href="sms:+"+c.phone+sep+"body="+encodeURIComponent(bcMsg.trim())}}})])])))}
+const vars=i=>Array.isArray(i.variants)?i.variants.filter(v=>v&&v.n):[];
+function parseVariants(t){const seen={},out=[];String(t||"").split(/[,;\n]+/).forEach(x=>{x=x.trim();if(!x)return;const k=x.lastIndexOf(":");let n=x,st=null;
+if(k>=0){const tail=x.slice(k+1).trim();if(tail===""||/^\d+$/.test(tail)){n=x.slice(0,k);st=tail===""?null:Number(tail)}}
+n=n.replace(/[|:]/g," ").replace(/\s+/g," ").trim().slice(0,30);if(!n||seen[n.toLowerCase()]||out.length>=12)return;seen[n.toLowerCase()]=1;out.push({n:n,stock:st})});return out}
+const fmtVariants=i=>vars(i).map(v=>v.n+(v.stock==null||v.stock===""?"":":"+v.stock)).join(", ");
+function adjStock(o,sign){const upd={};(o.lines||[]).forEach(l=>{if(!l.i)return;const it=items.find(x=>x.id===l.i);if(!it)return;const u=upd[it.id]||(upd[it.id]={vs:null,stock:undefined}),V=vars(it);
+if(V.length){if(!l.v)return;if(!u.vs)u.vs=V.map(v=>Object.assign({},v));const v=u.vs.find(x=>x.n===l.v);if(!v||v.stock==null||v.stock==="")return;const n=Number(v.stock);if(!Number.isFinite(n))return;v.stock=Math.max(0,n+sign*l.q)}
+else{const cur=u.stock!==undefined?u.stock:it.stock;if(cur==null||cur==="")return;const n=Number(cur);if(!Number.isFinite(n))return;u.stock=Math.max(0,n+sign*l.q)}});
+Object.keys(upd).forEach(id=>{const u=upd[id],d={};if(u.vs)d.variants=u.vs;if(u.stock!==undefined)d.stock=u.stock;if(Object.keys(d).length)updateDoc(doc(db,"items",id),d).catch(()=>{})})}
+function slipText(o){const L=["TOYLAND GH – ORDER "+(o.code||""),new Date(o.at).toLocaleString("en-GH"),"Customer: "+o.name+(o.phone?" ("+o.phone+")":""),o.delivery==="delivery"?"DELIVERY to: "+(o.area?o.area+", ":"")+(o.address||"-"):"PICKUP",""];
+(o.lines||[]).forEach(l=>L.push(l.q+" x "+l.n+" - "+money(l.q*l.p)));
+if(o.discount>0)L.push("Promo "+(o.promo||"")+": -"+money(o.discount));if(o.fee>0)L.push("Delivery fee: "+money(o.fee));if(o.gift)L.push("GIFT WRAP"+(o.giftMsg?" – card: "+o.giftMsg:""));
+L.push("TOTAL: "+money(o.total));L.push(o.paid?"PAID":(o.payType==="cod"?"PAY ON DELIVERY / PICKUP":"NOT YET PAID"));
+if(o.note)L.push("Customer note: "+o.note);if(o.ownerNote)L.push("Shop note: "+o.ownerNote);return L.join("\n")}
+const fresh=o=>orders.find(x=>x.id===o.id)||o;
+const SHOPNAME="Toyland GH";
+const STEPS={new:"Received",preparing:"Preparing",ready:"Ready",onway:"On the way",done:"Delivered"};
+const smsSep=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)?"&":"?";
+function receiptText(o){o=fresh(o);const L=[SHOPNAME.toUpperCase()+" – RECEIPT","Order "+(o.code||"")+" · "+new Date(o.at).toLocaleString("en-GH"),"Customer: "+o.name,""];
+let sub=0;(o.lines||[]).forEach(l=>{const t=(Number(l.q)||0)*(Number(l.p)||0);sub+=t;L.push(l.q+" x "+l.n+" – "+money(t))});
+L.push("");L.push("Items: "+money(sub));
+if(o.discount>0)L.push("Promo "+(o.promo||"")+": -"+money(o.discount));
+if(o.fee>0)L.push("Delivery"+(o.area?" ("+o.area+")":"")+": "+money(o.fee));
+if(o.gift)L.push("Gift wrap"+(o.giftFee>0?": "+money(o.giftFee):": free"));
+L.push("TOTAL: "+money(o.total));
+L.push(o.paid?"PAID ✓"+(o.method?" ("+o.method+")":""):(o.payType==="cod"?"To pay on delivery / pickup":"Payment not yet confirmed"));
+L.push("");L.push("Thank you for shopping with "+SHOPNAME+"!");
+if(shop.phone)L.push("📞 "+shop.phone);if(shop.hours)L.push("🕒 "+shop.hours);if(shop.location)L.push("📍 "+shop.location);
+return L.join("\n")}
+function msgFor(o,k){const n=String(o.name||"there").split(" ")[0],c=o.code||"",pick=o.delivery!=="delivery";
+const T={received:"Hello "+n+", we have received your "+SHOPNAME+" order "+c+". Thank you!",
+paid:"Hello "+n+", your payment for order "+c+" ("+money(o.total)+") is confirmed. We are now preparing your order.",
+ready:pick?"Hello "+n+", your order "+c+" is ready for pickup"+(shop.location?" at "+shop.location:" at the shop")+(shop.hours?" ("+shop.hours+")":"")+". See you soon!":"Hello "+n+", your order "+c+" is packed and ready. We will deliver it soon.",
+way:"Hello "+n+", your order "+c+" is on the way to you"+(o.area?" ("+o.area+")":"")+". Please keep your phone close.",
+delivered:"Hello "+n+", your order "+c+" has been delivered. Thank you for shopping with "+SHOPNAME+"! 💚",
+problem:"Hello "+n+", about your "+SHOPNAME+" order "+c+": "};
+return T[k]||T.received}
+function printText(t){const f=document.createElement("iframe");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";document.body.appendChild(f);const w=f.contentWindow,d=w.document;d.open();d.write("<pre style=\"font:16px monospace;white-space:pre-wrap\">"+esc(t)+"</pre>");d.close();setTimeout(()=>{try{w.focus();w.print()}catch(e){}setTimeout(()=>f.remove(),3000)},300)}
+function printSlip(o){o=fresh(o);printText(slipText(o));return;const f=document.createElement("iframe");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";document.body.appendChild(f);const w=f.contentWindow,d=w.document;d.open();d.write("<pre style=\"font:16px monospace;white-space:pre-wrap\">"+esc(slipText(o))+"</pre>");d.close();setTimeout(()=>{try{w.focus();w.print()}catch(e){}setTimeout(()=>f.remove(),3000)},300)}
+function shareSlip(o){const t=slipText(fresh(o));if(navigator.share)navigator.share({text:t}).catch(()=>{});else window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank")}
+function ordersView(){
+let paid=0,owed=0,today=0;const d0=new Date();d0.setHours(0,0,0,0);
+orders.forEach(o=>{if(o.paid){paid+=o.total;if(o.at>=d0.getTime())today+=o.total}else if(o.status!=="cancelled")owed+=o.total});
+const st=(l,v)=>el("div",{className:"stat"},[el("span",{text:l}),el("b",{text:v})]);
+if(!staff)app.appendChild(el("div",{className:"stats"},[st("Paid today",money(today)),st("All paid",money(paid)),st("Waiting for payment",money(owed)),st("Orders",String(orders.length))]));
+if(!orders.length)app.appendChild(el("p",{text:"No orders yet. New orders will appear here."}));
+const sbox=el("input",{type:"search",value:orderQ,placeholder:"🔍 Search by name, phone, order number or toy",style:"margin:8px 0;width:100%"});
+const listBox=el("div"),cnt=el("p",{className:"note"});
+sbox.addEventListener("input",()=>{orderQ=sbox.value;drawList()});
+if(orders.length)app.appendChild(sbox);app.appendChild(cnt);app.appendChild(listBox);
+const norm=t=>String(t==null?"":t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+const matchO=(o,q)=>{const t=norm(q).trim();if(!t)return true;const digits=t.replace(/\D/g,"");
+const hay=norm([o.name,o.code,o.address,o.area,o.note,o.ownerNote,o.promo,(o.lines||[]).map(l=>l.n).join(" "),o.total].join(" "));
+if(t.split(/\s+/).every(w=>hay.indexOf(w)>=0))return true;
+return digits.length>=3&&normPhone(o.phone).indexOf(digits.charAt(0)==="0"?digits.slice(1):digits)>=0};
+function awardStamp(o){const N=Math.floor(Number(shop.loyaltyEvery)||0);if(N<2)return{};const k=normPhone(o.phone);if(k.length<11)return{};
+let n=loyal[k]||0;if(o.loyalty&&n>=N)n-=N;else n+=1;loyal=Object.assign({},loyal,{[k]:n});setDoc(doc(db,"loyalty",k),{n:n}).catch(()=>alert("Could not save the loyalty stamp."));return{stamped:true}}
+const loyLine=o=>{const N=Math.floor(Number(shop.loyaltyEvery)||0);if(N<2)return null;const n=loyal[normPhone(o.phone)]||0;const t=[];t.push("⭐ Stamps: "+n+"/"+N);if(o.loyalty)t.push(o.stamped?"🎁 reward was used on this order":(n>=N?"🎁 reward used on this order (customer has enough stamps ✅)":"⚠️ claims a reward but only has "+n+" stamps"));else if(n>=N)t.push("🎁 has a reward waiting for the next order");return el("div",{className:"note",style:"text-align:left",text:t.join(" · ")})};
+const dupRef=o=>{const r=String(o.momoRef||"").trim().toUpperCase();if(!r)return"";const d=orders.find(x=>x.id!==o.id&&String(x.momoRef||"").trim().toUpperCase()===r);return d?(d.code||"another"):""};
+function drawList(){listBox.innerHTML="";const arr=orders.slice().sort((a,b)=>b.at-a.at).filter(o=>matchO(o,orderQ));
+cnt.textContent=orderQ.trim()?(arr.length?arr.length+" of "+orders.length+" orders match":"No orders match \u201c"+orderQ.trim()+"\u201d. Try fewer letters or a phone number."):"";
+arr.forEach(o=>{
+const up=x=>{updateDoc(doc(db,"orders",o.id),x);if(o.code){setDoc(doc(db,"tracking",o.code),staff?{status:x.status||o.status}:{status:x.status||o.status,paid:x.paid!==undefined?x.paid:!!o.paid,at:o.at},{merge:true}).catch(()=>{})}};
+const m=el("select");["","Mobile Money","Cash","Bank"].forEach(x=>{const op=el("option",{text:x||"Payment method",value:x});if(x===o.method)op.selected=true;m.appendChild(op)});
+const onote=el("input",{value:o.ownerNote||"",placeholder:"Your private note (e.g. pick up at 4pm)",style:"margin:6px 0"});
+onote.addEventListener("change",()=>{updateDoc(doc(db,"orders",o.id),{ownerNote:onote.value.trim()}).catch(()=>alert("Could not save the note."))});
+const stepSel=el("select",{title:"Order progress",style:"margin:0"});Object.keys(STEPS).forEach(k=>{const op=el("option",{text:"Step: "+STEPS[k],value:k});if(o.status===k)op.selected=true;stepSel.appendChild(op)});
+if(o.status==="cancelled")stepSel.appendChild(Object.assign(el("option",{text:"Cancelled",value:"cancelled"}),{selected:true}));
+stepSel.addEventListener("change",()=>up({status:stepSel.value}));
+const tpl=el("select",{style:"margin:6px 0"});[["received","Order received"],["paid","Payment confirmed"],["ready","Ready for pickup / packed"],["way","On the way"],["delivered","Delivered, thank you"],["problem","Something went wrong (I will type)"]].forEach(x=>tpl.appendChild(el("option",{text:x[1],value:x[0]})));
+const toNum=()=>{const n=normPhone(o.phone);if(n.length<9){alert("This order has no valid phone number.");return null}return n};
+const more=el("details",{style:"margin:8px 0"},[el("summary",{text:"✉️ Message the customer · 🧾 Receipt",style:"cursor:pointer;font-weight:600"}),tpl,
+el("div",{className:"acts"},[
+el("button",{className:"btn",text:"💬 WhatsApp",on:{click:()=>{const n=toNum();if(n)window.open("https://wa.me/"+n+"?text="+encodeURIComponent(msgFor(o,tpl.value)),"_blank")}}}),
+el("button",{className:"btn ghost",text:"✉️ SMS",on:{click:()=>{const n=toNum();if(n)location.href="sms:+"+n+smsSep()+"body="+encodeURIComponent(msgFor(o,tpl.value))}}}),
+el("button",{className:"btn ghost",text:"🧾 Send receipt (WhatsApp)",on:{click:()=>{const n=toNum();if(n)window.open("https://wa.me/"+n+"?text="+encodeURIComponent(receiptText(o)),"_blank")}}}),
+el("button",{className:"btn ghost",text:"🖨 Print receipt",on:{click:()=>printText(receiptText(o))}})])]);
+const payTxt=staff?(o.paid?"Paid ✅":(o.payType==="cod"?"Pay on delivery or pickup (collect the money)":"Not paid yet – the owner confirms payments")):o.payType==="online"?(o.paid?"Paid online through Paystack and confirmed by the server"+(o.method?" ("+o.method+")":"")+(o.paystackRef?" · Ref: "+o.paystackRef:"")+".":"Customer chose to pay online. It will say Paid by itself when Paystack confirms."):o.payType==="pay"?"Customer says they paid by "+(o.network||"Mobile Money")+(o.momoFrom?" from "+o.momoFrom:"")+(o.momoRef?" · ID: "+o.momoRef:"")+(dupRef(o)?" ⚠️ THIS ID WAS ALREADY USED on order "+dupRef(o)+". Be careful – it may be fake.":"")+". Check your phone for the amount, number and ID, then tap Mark as paid.":(o.payType==="cod"?"Pay on delivery or pickup. Tap Mark as paid when you receive the money.":"Order made before payment was required");
+listBox.appendChild(el("div",{className:"card"},[
+el("div",{className:"row"},[el("b",{text:(o.code?o.code+" · ":"")+o.name+(o.phone?" · "+o.phone:"")}),el("span",{className:"tag"+(o.paid?" paid":""),text:o.paid?"Paid":(o.payType==="cod"?"Pay later":(o.payType==="online"?"Waiting for online payment":"Awaiting confirmation"))})]),
+el("div",{text:(o.lines||[]).map(l=>l.q+" × "+l.n).join(", ")}),
+el("div",{text:o.delivery==="delivery"?"🚚 Delivery to: "+(o.area?o.area+", ":"")+(o.address||"-")+(o.fee>0?" (fee "+money(o.fee)+")":""):"🏪 Pickup",style:"margin:6px 0;font-weight:600"}),
+o.note?el("div",{className:"note",style:"text-align:left;margin:6px 0",text:"📝 Customer note: "+o.note}):null,
+o.gift?el("div",{className:"note",style:"text-align:left;margin:6px 0",text:"🎁 Gift wrap"+(o.giftFee>0?" ("+money(o.giftFee)+")":"")+(o.giftMsg?" · Card message: "+o.giftMsg:"")}):null,
+o.discount>0?el("div",{className:"note",style:"text-align:left;margin:6px 0",text:"🏷️ Promo "+(o.promo||"")+": −"+money(o.discount)}):null,
+el("div",{className:"note",style:"text-align:left;margin:6px 0",text:payTxt}),
+el("div",{className:"row"},[el("span",{text:new Date(o.at).toLocaleString("en-GH")}),el("b",{text:money(o.total)})]),
+onote,
+el("div",{className:"acts"},[staff?null:m,staff?null:el("button",{className:"btn",text:o.paid?"Mark not paid":"Mark as paid",on:{click:()=>{if(!o.stockAdjusted)adjStock(o,o.paid?1:-1);const x={paid:!o.paid,method:m.value};if(!o.paid&&!o.stamped)Object.assign(x,awardStamp(o));up(x)}}}),
+stepSel,el("button",{className:"btn ghost",text:o.status==="done"?"Reopen":"Mark delivered",on:{click:()=>up({status:o.status==="done"?"new":"done"})}}),
+staff?null:el("button",{className:"btn ghost",text:"Cancel",on:{click:()=>up({status:"cancelled"})}}),
+el("button",{className:"btn ghost",text:"🖨 Print slip",on:{click:()=>printSlip(o)}}),
+el("button",{className:"btn ghost",text:"📤 Share slip",on:{click:()=>shareSlip(o)}})]),
+more,loyLine(o),
+el("span",{className:"tag",text:"Status: "+(STEPS[o.status]||o.status)})]))})}
+drawList()}
+function csvCell(v){v=String(v==null?"":v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+function deliveriesView(){
+app.appendChild(el("p",{className:"note",style:"text-align:left",text:"Orders to be delivered, oldest first. Tap the phone number to call, the address to open the map."}));
+const L=orders.filter(o=>o.delivery==="delivery"&&o.status!=="done"&&o.status!=="cancelled").sort((a,b)=>a.at-b.at);
+if(!L.length){app.appendChild(el("p",{text:"No deliveries waiting. 🎉"}));return}
+L.forEach(o=>{const n=normPhone(o.phone),collect=!o.paid&&o.payType==="cod",addr=[o.address,o.area].filter(Boolean).join(", ");
+const upd=x=>{updateDoc(doc(db,"orders",o.id),x).catch(()=>alert("Could not update."));if(o.code)setDoc(doc(db,"tracking",o.code),{status:x.status},{merge:true}).catch(()=>{})};
+app.appendChild(el("div",{className:"card"},[
+el("div",{className:"row"},[el("b",{text:(o.code||"")+" · "+o.name}),el("span",{className:"tag",text:STEPS[o.status]||o.status})]),
+el("div",{style:"margin:6px 0"},[el("a",{href:"tel:+"+n,text:"📞 "+(o.phone||""),style:"color:inherit;font-weight:600"})]),
+el("div",{style:"margin:6px 0"},[el("a",{href:"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(addr),target:"_blank",rel:"noopener",text:"📍 "+(addr||"No address"),style:"color:inherit"})]),
+el("div",{className:"note",style:"text-align:left",text:(o.lines||[]).map(l=>l.q+" × "+l.n).join(", ")}),
+collect?el("div",{style:"margin:6px 0;font-weight:700;color:var(--red)",text:"💰 Collect "+money(o.total)+" from the customer"}):el("div",{className:"note",style:"text-align:left",text:o.paid?"Already paid ✅ – nothing to collect":"Check with the shop about payment"}),
+o.note?el("div",{className:"note",style:"text-align:left",text:"Note: "+o.note}):null,
+el("div",{className:"acts"},[el("button",{className:"btn ghost",text:"🛵 On the way",on:{click:()=>upd({status:"onway"})}}),el("button",{className:"btn",text:"✅ Delivered",on:{click:()=>upd({status:"done"})}})])].filter(Boolean)))})}
+function restockView(){
+const rows=[];const wl={};waitlist.forEach(w=>{const k=w.item+"|"+(w.v||"");wl[k]=(wl[k]||0)+1});
+items.forEach(i=>{const V=vars(i);if(V.length)V.forEach(v=>{const st=v.stock==null||v.stock===""?null:Number(v.stock);if(st!==null&&st<=3)rows.push({name:i.name+" – "+v.n,left:st,wait:wl[i.id+"|"+v.n]||0})});else{const st=i.stock==null||i.stock===""?null:Number(i.stock);if(st!==null&&Number.isFinite(st)&&st<=3)rows.push({name:i.name,left:st,wait:wl[i.id+"|"]||0})}});
+rows.sort((a,b)=>(b.wait-a.wait)||(a.left-b.left));
+app.appendChild(el("p",{className:"note",style:"text-align:left",text:"Toys that are sold out or almost finished (3 or less), with the number of people waiting for them. The ones with most people waiting come first."}));
+if(!rows.length){app.appendChild(el("p",{text:"Nothing is running low. 👍"}));return}
+rows.forEach(r=>app.appendChild(el("div",{className:"card"},[el("div",{className:"row",style:"border:0"},[el("b",{text:r.name}),el("span",{className:"tag"+(r.left>0?"":" paid"),text:r.left>0?r.left+" left":"Sold out"})]),r.wait?el("div",{className:"note",style:"text-align:left",text:"🔔 "+r.wait+" "+(r.wait>1?"people are":"person is")+" waiting for this"}):null].filter(Boolean))));
+app.appendChild(el("button",{className:"btn",text:"📋 Copy shopping list",style:"margin:10px 0",on:{click:()=>copyText("Restock list – "+SHOPNAME+"\n"+rows.map(r=>"• "+r.name+" ("+(r.left>0?r.left+" left":"sold out")+(r.wait?", "+r.wait+" waiting":"")+")").join("\n"))}}))}
+function reviewsView(){
+app.appendChild(el("p",{className:"note",style:"text-align:left",text:"Customers can only review an order that was marked Delivered. A review shows on the site only after you tap “Show on site”."}));
+if(!reviews.length){app.appendChild(el("p",{text:"No reviews yet."}));return}
+reviews.slice().sort((a,b)=>(b.at||0)-(a.at||0)).forEach(r=>{const on=!!pubRev[r.id];
+app.appendChild(el("div",{className:"card"},[el("div",{className:"row"},[el("b",{text:(r.name||"?")+" · "+"★".repeat(r.stars||0)+"☆".repeat(5-(r.stars||0))}),el("span",{className:"tag"+(on?" paid":""),text:on?"Shown on site":"Not shown"})]),
+r.text?el("p",{text:"“"+r.text+"”"}):el("p",{className:"note",text:"(no comment)"}),el("div",{className:"note",style:"text-align:left",text:"Order "+r.code+" · "+new Date(r.at).toLocaleDateString("en-GH")}),
+el("div",{className:"acts"},[on?el("button",{className:"btn ghost",text:"Hide from site",on:{click:()=>deleteDoc(doc(db,"publicReviews",r.id)).catch(()=>alert("Could not hide."))}}):el("button",{className:"btn",text:"✅ Show on site",on:{click:()=>setDoc(doc(db,"publicReviews",r.id),{name:r.name,stars:r.stars,text:r.text||"",at:r.at}).catch(()=>alert("Could not publish."))}}),
+el("button",{className:"btn ghost",text:"Delete",on:{click:()=>{if(confirm("Delete this review everywhere?")){deleteDoc(doc(db,"publicReviews",r.id)).catch(()=>{});deleteDoc(doc(db,"reviews",r.id)).catch(()=>alert("Could not delete."))}}}})])]))})}
+function waitView(){
+const inStock=(it,v)=>{if(!it)return false;const V=vars(it);if(V.length){const x=V.find(y=>y.n===v);return !!x&&(x.stock==null||x.stock===""||Number(x.stock)>0)}return it.stock==null||it.stock===""||Number(it.stock)>0};
+app.appendChild(el("p",{className:"note",style:"text-align:left",text:"People who tapped “Tell me when it's back” on a sold-out toy. When you restock, tap WhatsApp or SMS to tell them, then tap Done."}));
+if(!waitlist.length){app.appendChild(el("p",{text:"Nobody is waiting for anything right now."}));return}
+const groups={};waitlist.forEach(w=>{const k=w.item+"|"+(w.v||"");(groups[k]||(groups[k]={item:w.item,v:w.v||"",label:w.label||w.item,list:[]})).list.push(w)});
+Object.keys(groups).map(k=>groups[k]).sort((a,b)=>b.list.length-a.list.length).forEach(g=>{
+const it=items.find(x=>x.id===g.item),back=inStock(it,g.v);
+const msg="Good news! "+g.label+" is back in stock at "+SHOPNAME+" 🎉 Come and get it before it sells out again."+(shop.location?" 📍 "+shop.location:"");
+const card=el("div",{className:"card"},[el("div",{className:"row"},[el("b",{text:g.label+" · "+g.list.length+" waiting"}),el("span",{className:"tag"+(back?" paid":""),text:back?"Back in stock – tell them!":"Still sold out"})])]);
+g.list.sort((a,b)=>a.at-b.at).forEach(w=>{const n=normPhone(w.phone);
+card.appendChild(el("div",{className:"row",style:"margin:8px 0"},[el("span",{text:(w.phone||"?")+" · "+new Date(w.at).toLocaleDateString("en-GH")}),
+el("span",{className:"acts"},[el("button",{className:"btn",text:"💬",title:"WhatsApp",on:{click:()=>{if(n.length<9){alert("Not a valid number.");return}window.open("https://wa.me/"+n+"?text="+encodeURIComponent(msg),"_blank")}}}),
+el("button",{className:"btn ghost",text:"✉️",title:"SMS",on:{click:()=>{if(n.length<9){alert("Not a valid number.");return}location.href="sms:+"+n+smsSep()+"body="+encodeURIComponent(msg)}}}),
+el("button",{className:"btn ghost",text:"Done",on:{click:()=>deleteDoc(doc(db,"waitlist",w.id)).catch(()=>alert("Could not remove."))}})])]))});
+card.appendChild(el("button",{className:"btn ghost",text:"Clear everyone for this toy",on:{click:()=>{if(confirm("Remove all "+g.list.length+" people waiting for "+g.label+"?"))g.list.forEach(w=>deleteDoc(doc(db,"waitlist",w.id)).catch(()=>{}))}}}));
+app.appendChild(card)})}
+function exportCsv(){const head=["Order no","Date","Name","Phone","Items","Pickup or delivery","Address","Delivery fee","Total","Paid","Payment","Status","Customer note","Shop note"];
+const rows=orders.slice().sort((a,b)=>a.at-b.at).map(o=>[o.code||"",new Date(o.at).toLocaleString("en-GH"),o.name,o.phone,(o.lines||[]).map(l=>l.q+" x "+l.n).join("; "),o.delivery==="delivery"?"Delivery":"Pickup",o.address||"",o.fee||0,o.total,o.paid?"Yes":"No",o.payType==="cod"?"Pay on delivery":(o.payType==="online"?"Paystack":"Mobile Money"),o.status,o.note||"",o.ownerNote||""]);
+const csv="﻿"+[head].concat(rows).map(r=>r.map(csvCell).join(",")).join("\r\n");
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="toyland-orders-"+new Date().toISOString().slice(0,10)+".csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+function reportView(){
+const ok=orders.filter(o=>o.paid&&o.status!=="cancelled");
+const now=new Date(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),w0=d0-6*864e5,m0=new Date(now.getFullYear(),now.getMonth(),1).getTime();
+const sum=t=>{let n=0,s=0;ok.forEach(o=>{if(o.at>=t){n++;s+=Number(o.total)||0}});return{n:n,s:s}};
+const T=sum(d0),W=sum(w0),M=sum(m0);
+const pend=orders.filter(o=>!o.paid&&o.status!=="cancelled").reduce((a,o)=>a+(Number(o.total)||0),0);
+const st=(l,v)=>el("div",{className:"stat"},[el("span",{text:l}),el("b",{text:v})]);
+const fmt=r=>money(r.s)+" ("+r.n+(r.n===1?" order)":" orders)");
+app.appendChild(el("div",{className:"stats"},[st("Today",fmt(T)),st("Last 7 days",fmt(W)),st("This month",fmt(M)),st("Waiting for payment",money(pend))]));
+const prof=t=>{let g=0,unk=0;ok.forEach(o=>{if(o.at>=t)(o.lines||[]).forEach(l=>{const c=costs[l.i];if(c==null)unk++;else g+=((Number(l.p)||0)-c)*(Number(l.q)||0)})});return{g:g,unk:unk}};
+{const PT=prof(d0),PW=prof(w0),PM=prof(m0),hasC=Object.keys(costs).length>0;
+app.appendChild(el("div",{className:"card"},[el("b",{text:"💰 Profit (sales minus what you paid)"}),
+hasC?el("div",{className:"stats"},[st("Today",money(PT.g)),st("Last 7 days",money(PW.g)),st("This month",money(PM.g))]):el("p",{className:"note",text:"Type the price you paid for each toy in the Items tab (the 🔒 box). Only you can see it. Then your profit shows here."}),
+hasC&&(PT.unk||PW.unk||PM.unk)?el("p",{className:"note",text:"Some sold toys have no cost price yet, so profit is a little low. Items without a cost are left out."}):null].filter(Boolean)));
+const pm={};ok.forEach(o=>(o.lines||[]).forEach(l=>{const c=costs[l.i];if(c==null)return;const r=pm[l.n]||(pm[l.n]={n:l.n,g:0});r.g+=((Number(l.p)||0)-c)*(Number(l.q)||0)}));
+const pt=Object.keys(pm).map(k=>pm[k]).sort((a,b)=>b.g-a.g).slice(0,5);
+if(pt.length)app.appendChild(el("div",{className:"card"},[el("b",{text:"Most profit by toy"})].concat(pt.map((r,k)=>el("div",{className:"row"},[el("span",{text:(k+1)+". "+r.n}),el("span",{text:money(r.g)})])))))}
+const days=[];for(let k=6;k>=0;k--){const a=d0-k*864e5,b=a+864e5;let s=0,n=0;ok.forEach(o=>{if(o.at>=a&&o.at<b){s+=Number(o.total)||0;n++}});days.push({a:a,s:s,n:n})}
+const mx=Math.max.apply(null,days.map(x=>x.s).concat([1]));
+app.appendChild(el("div",{className:"card"},[el("b",{text:"Last 7 days (paid orders)"})].concat(days.map(x=>el("div",{style:"display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px"},[el("span",{text:new Date(x.a).toLocaleDateString("en-GH",{weekday:"short",day:"numeric"}),style:"width:64px"}),el("div",{style:"flex:1;background:#eee;border-radius:6px;height:12px"},[el("div",{style:"height:12px;border-radius:6px;background:var(--green);width:"+Math.round(x.s/mx*100)+"%"})]),el("span",{text:money(x.s),style:"min-width:78px;text-align:right"})])))));
+const mm={};ok.forEach(o=>(o.lines||[]).forEach(l=>{const r=mm[l.n]||(mm[l.n]={n:l.n,q:0,s:0});r.q+=Number(l.q)||0;r.s+=(Number(l.q)||0)*(Number(l.p)||0)}));
+const top=Object.keys(mm).map(k=>mm[k]).sort((a,b)=>b.q-a.q).slice(0,5);
+{const loved=items.map(i=>({n:i.name,l:likes[i.id]||0})).filter(x=>x.l>0).sort((a,b)=>b.l-a.l).slice(0,5);
+app.appendChild(el("div",{className:"card"},[el("b",{text:"Most loved toys (likes)"})].concat(loved.length?loved.map((r,k)=>el("div",{className:"row"},[el("span",{text:(k+1)+". "+r.n}),el("span",{text:"❤️ "+r.l})])):[el("p",{className:"note",text:"No likes yet."})])))}
+app.appendChild(el("div",{className:"card"},[el("b",{text:"Best sellers"})].concat(top.length?top.map((r,k)=>el("div",{className:"row"},[el("span",{text:(k+1)+". "+r.n+" × "+r.q}),el("span",{text:money(r.s)})])):[el("p",{text:"No paid orders yet."})])));
+app.appendChild(el("div",{className:"acts",style:"margin:10px 0"},[el("button",{className:"btn",text:"📤 Share today's summary",on:{click:shareSummary}}),el("button",{className:"btn",text:"⬇️ Download all orders (Excel / CSV)",on:{click:exportCsv}}),el("button",{className:"btn ghost",text:"💾 Backup everything",on:{click:backupAll}})]))}
+function summaryText(){const now=new Date(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
+const td=orders.filter(o=>o.at>=d0&&o.status!=="cancelled"),paid=td.filter(o=>o.paid),sales=paid.reduce((a,o)=>a+(Number(o.total)||0),0);
+let g=0,has=false;paid.forEach(o=>(o.lines||[]).forEach(l=>{const c=costs[l.i];if(c!=null){has=true;g+=((Number(l.p)||0)-c)*(Number(l.q)||0)}}));
+const mm={};paid.forEach(o=>(o.lines||[]).forEach(l=>{mm[l.n]=(mm[l.n]||0)+(Number(l.q)||0)}));
+const top=Object.keys(mm).sort((a,b)=>mm[b]-mm[a]).slice(0,3).map(k=>mm[k]+" x "+k);
+const wait=orders.filter(o=>!o.paid&&o.status!=="cancelled"&&o.status!=="delivered");
+const lowL=[];items.forEach(i=>{const V=vars(i);if(V.length)V.forEach(v=>{if(v.stock!=null&&v.stock!==""&&Number(v.stock)<=3)lowL.push(i.name+" – "+v.n+" ("+Number(v.stock)+")")});else if(i.stock!=null&&i.stock!==""&&Number(i.stock)<=3)lowL.push(i.name+" ("+Number(i.stock)+")")});
+const L=["📊 "+SHOPNAME+" – "+now.toLocaleDateString("en-GH",{weekday:"long",day:"numeric",month:"short"}),"New orders today: "+td.length,"Paid today: "+paid.length+" · "+money(sales)];
+if(has)L.push("Profit today: "+money(g));if(top.length)L.push("Best sellers: "+top.join(", "));
+L.push("Waiting for payment/delivery: "+wait.length);if(lowL.length)L.push("Low stock: "+lowL.join(", "));return L.join("\n")}
+function shareSummary(){const t=summaryText();if(navigator.share){navigator.share({text:t}).catch(()=>{})}else{window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank")}}
+function backupAll(){const out={made:new Date().toISOString(),shop:shop,costs:costs,items:items,orders:orders,promos:promos,likes:likes,waitlist:waitlist,loyalty:loyal,reviews:reviews};
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:"application/json"}));a.download="toyland-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+function pinView(){
+const box=el("div",{className:"login"});
+if(pinHash===undefined){box.appendChild(el("p",{text:"Loading…"}));app.appendChild(box);return}
+if(pinHash===null){box.appendChild(el("p",{text:"Could not load the PIN settings. Make sure the new Firestore rules are published, then refresh."}));app.appendChild(box);return}
+const creating=pinHash==="";
+const a=el("input",{type:"password",inputMode:"numeric",placeholder:creating?"Create a PIN (4 to 6 digits)":"Enter PIN",autocomplete:"off"});
+const b=creating?el("input",{type:"password",inputMode:"numeric",placeholder:"Type the PIN again",autocomplete:"off"}):null;
+const m=el("p",{className:"note"});
+const go=async()=>{const now=Date.now();if(now<lockUntil){m.textContent="Too many tries. Wait "+Math.ceil((lockUntil-now)/1000)+" seconds.";return}
+const v=a.value.trim();if(!/^\d{4,6}$/.test(v)){m.textContent="The PIN must be 4 to 6 digits.";return}
+const h=await sha(v);
+if(creating){if(v!==b.value.trim()){m.textContent="The two PINs do not match.";return}
+try{await setDoc(doc(db,"settings","pin"),{h:h});pinHash=h;unlocked=true;panel()}catch(e){m.textContent="Could not save the PIN."}}
+else if(h===pinHash){fails=0;unlocked=true;panel()}
+else{fails++;if(fails>=5){lockUntil=Date.now()+30000;fails=0}m.textContent="Wrong PIN."}};
+[el("p",{text:creating?"Payments are private. Create a PIN to protect them.":"Payments and sales are locked. Enter your PIN."}),a,b,el("button",{className:"send",text:creating?"Save PIN":"Unlock",on:{click:go}}),m].filter(Boolean).forEach(x=>box.appendChild(x));
+app.appendChild(box)}
+function gateView(){
+showJump(false);app.innerHTML="";document.getElementById("who").textContent="Enter your PIN to open the owner panel.";
+const box=el("div",{className:"login"});
+if(siteHash===undefined){box.appendChild(el("p",{text:"Loading…"}));app.appendChild(box);return}
+if(siteHash===null){box.appendChild(el("p",{text:"Could not load the PIN settings. Check your internet and refresh the page."}));app.appendChild(box);return}
+const creating=siteHash==="";
+const a=el("input",{type:"password",inputMode:"numeric",placeholder:creating?"Create a PIN (4 to 6 digits)":"Enter PIN",autocomplete:"off"});
+const b=creating?el("input",{type:"password",inputMode:"numeric",placeholder:"Type the PIN again",autocomplete:"off"}):null;
+const m=el("p",{className:"note"});
+const go=async()=>{const now=Date.now();if(now<lockUntil){m.textContent="Too many tries. Wait "+Math.ceil((lockUntil-now)/1000)+" seconds.";return}
+const v=a.value.trim();if(!/^\d{4,6}$/.test(v)){m.textContent="The PIN must be 4 to 6 digits.";return}
+const h=await sha("site:"+v);
+if(creating){if(v!==b.value.trim()){m.textContent="The two PINs do not match.";return}
+try{await setDoc(doc(db,"settings","sitepin"),{h:h});siteHash=h;siteUnlocked=true;panel()}catch(e){m.textContent="Could not save the PIN."}}
+else if(h===siteHash){fails=0;siteUnlocked=true;panel()}
+else{fails++;if(fails>=5){lockUntil=Date.now()+30000;fails=0}m.textContent="Wrong PIN."}};
+[el("p",{text:creating?"Create a PIN that will be asked every time the owner panel opens.":"The owner panel is locked. Enter your PIN."}),a,b,el("button",{className:"send",text:creating?"Save PIN":"Open",on:{click:go}}),m,el("button",{className:"btn ghost",text:"Sign out",on:{click:()=>signOut(auth)}})].filter(Boolean).forEach(x=>box.appendChild(x));
+app.appendChild(box)}
+function busy(){const a=document.activeElement;return a&&(a.tagName==="INPUT"||a.tagName==="SELECT"||a.tagName==="TEXTAREA")}
+// Redraw after live updates, but never while someone is typing, and never in the middle of a tap.
+let pend=0;function later(){clearTimeout(pend);pend=setTimeout(()=>{if(busy()){later();return}panel()},450)}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)hiddenAt=Date.now();else if(user&&!staff&&hiddenAt&&Date.now()-hiddenAt>300000){siteUnlocked=false;unlocked=false;panel()}});
+onAuthStateChanged(auth,u=>{stop.forEach(f=>f());stop=[];user=u;unlocked=false;pinHash=undefined;siteUnlocked=false;siteHash=undefined;shop={};promos=[];alerts={};likes={};loyal={};costs={};staff=false;rider=false;staffList=[];riderList=[];waitlist=[];reviews=[];pubRev={};reviews=[];pubRev={};
+if(!u){loginView();return}
+stop.push(onSnapshot(collection(db,"items"),s=>{items=s.docs.map(d=>Object.assign({id:d.id},d.data()));later()},()=>{}));
+stop.push(onSnapshot(doc(db,"settings","shop"),d=>{shop=d.exists()?(d.data()||{}):{};later()},()=>{}));
+stop.push(onSnapshot(collection(db,"likes"),s=>{const m={};s.docs.forEach(d=>{m[d.id]=Number((d.data()||{}).n)||0});likes=m;if(tab==="items"||tab==="report")later()},()=>{}));
+stop.push(onSnapshot(collection(db,"promos"),s=>{promos=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(tab==="promos")later()},()=>{}));
+stop.push(onSnapshot(collection(db,"loyalty"),s=>{const m={};s.docs.forEach(d=>m[d.id]=Number((d.data()||{}).n)||0);loyal=m;if(tab==="orders")later()},()=>{}));
+stop.push(onSnapshot(doc(db,"settings","costs"),d=>{costs=d.exists()?((d.data()||{}).c||{}):{};if(tab==="items"||tab==="report")later()},()=>{}));
+stop.push(onSnapshot(collection(db,"reviews"),s=>{reviews=s.docs.map(d=>Object.assign({id:d.id},d.data()));later()},()=>{}));
+stop.push(onSnapshot(collection(db,"publicReviews"),s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());pubRev=m;later()},()=>{}));
+stop.push(onSnapshot(collection(db,"waitlist"),s=>{waitlist=s.docs.map(d=>Object.assign({id:d.id},d.data()));later()},()=>{}));
+stop.push(onSnapshot(doc(db,"settings","alerts"),d=>{alerts=d.exists()?(d.data()||{}):{}},()=>{}));
+first=true;newCount=0;
+getDoc(doc(db,"settings","sitepin")).then(d=>{siteHash=d.exists()?d.data().h:"";
+getDoc(doc(db,"settings","pin")).then(d=>{pinHash=d.exists()?d.data().h:"";if(needsPin())panel()}).catch(()=>{pinHash=null;if(needsPin())panel()});
+stop.push(onSnapshot(doc(db,"settings","staff"),d=>{staffList=d.exists()?(d.data().emails||[]):[];riderList=d.exists()?(d.data().riders||[]):[];if(tab==="settings")later()},()=>{}));
+if(!siteUnlocked)panel()}).catch(()=>{
+/* not the owner: maybe a staff member */
+getDoc(doc(db,"settings","staff")).then(d=>{const em=(d.exists()?d.data().emails:[])||[];
+const lo=x=>String(x).toLowerCase(),me=lo(u.email||""),rd=((d.exists()?d.data().riders:[])||[]).map(lo);
+if(em.map(lo).indexOf(me)>=0||rd.indexOf(me)>=0){staff=true;rider=em.map(lo).indexOf(me)<0;siteUnlocked=true;unlocked=true;tab=rider?"deliveries":"orders";panel()}
+else{siteHash=null;pinHash=null;if(!siteUnlocked)panel()}}).catch(()=>{siteHash=null;pinHash=null;if(!siteUnlocked)panel()})});
+stop.push(onSnapshot(collection(db,"orders"),s=>{if(!first){s.docChanges().forEach(c=>{if(c.type==="added"){newCount++;beep();document.title="("+newCount+") New order! – Toyland GH"}})}first=false;orders=s.docs.map(d=>Object.assign({id:d.id},d.data()));later()},()=>{}));
+panel()});
+if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
+</script></body></html>
